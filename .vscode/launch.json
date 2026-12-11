@@ -1,0 +1,20 @@
+{
+  // gh-spinner のデバッグ設定
+  // Press F5 to build (preLaunchTask) and start the debugger.
+  "version": "0.2.0",
+  "configurations": [
+
+    {
+      "name": "Debug gh-spinner",
+      "type": "lldb",
+      "request": "launch",
+      // Binary produced by `cargo build`.
+      "program": "${workspaceFolder}/target/debug/gh-spinner",
+      // Default args passed to the program. Edit as needed.
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "cargo build",
+      "sourceLanguages": ["rust"]
+    }
+  ]
+}
