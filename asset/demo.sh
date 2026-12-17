@@ -13,5 +13,11 @@ install-strace:
 EOS
 )
 
-echo "${JUSTFILE}" | cargo run run | just --justfile /dev/stdin --working-directory . install-curl
-echo "${JUSTFILE}" | cargo run run | just --justfile /dev/stdin --working-directory . install-strace
+if [ -f ./target/release/gh-spinner ]; then
+  CMD="./target/release/gh-spinner"
+else
+  CMD="gh spinner"
+fi
+
+printf '%s\n' "$JUSTFILE" | "$CMD" run --action install --message curl -- just --justfile /dev/stdin --working-directory . install-curl
+printf '%s\n' "$JUSTFILE" | "$CMD" run --action install --message strace -- just --justfile /dev/stdin --working-directory . install-strace
