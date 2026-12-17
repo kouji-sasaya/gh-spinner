@@ -26,9 +26,8 @@ GitHGub copilopt のエージェントに、以下を指示します。
 - ローカルファイル: [SPECSHEAT.md](SPECSHEAT.md)
 - 要点（抜粋）:
   - 提供コマンド: gh spinner run -- <command> [args...]
-  - 配布: release アーティファクトにバイナリ + data/ を同梱
-  - ビルド: just build を使用して dist/<target> を作成
-  - 実行時: 実行ファイル隣の data/ を優先して読み込む
+  - 配布: release アーティファクトにバイナリを同梱
+  - ビルド: cargo build --release を使用
 
 （詳細は SPECSHEAT.md を参照してください）
 
@@ -49,14 +48,16 @@ gh spinner run --message "Updating..." -- apt update
 gh spinner run --action install --message "curl" -- apt install curl
 gh spinner run -x -- apt update
 gh spinner demo
-gh spinner demo --duration 2
+DEMO_DURATION=2 gh spinner demo
 ```
 
-`demo` previews all action spinners in sequence without running an external
-command or writing a log, starting with `wait`, `copy`, and `move`.
-Each action is displayed for five seconds by default;
-`--duration` changes this to a positive whole number of seconds. Each action uses
-a sample target; the optional `--message` overrides it for every action.
+`demo` previews all action spinners in sequence, starting with `wait`, `copy`,
+and `move`. It runs the `demo` recipe in the repository's justfile for each
+action, so `just` must be installed and the justfile must be discoverable from
+the current directory. Each action sleeps for five seconds by default;
+set `DEMO_DURATION` to a positive whole number of seconds to change it.
+`--duration` is also supported and takes precedence over `DEMO_DURATION`.
+Each action uses a sample target; the optional `--message` overrides it.
 
 `cat` remains available as an alias for `run`. Without `--action`, the message
 is retained in the final status, for example
@@ -80,11 +81,10 @@ Remove and delete share an animation; update, sync, and search each have their o
 In English, "remove" means taking something away, while "delete" generally means
 erasing it; the terms can overlap depending on context.
 
-The command and its standard output and standard error are appended to `./log.txt`.
-With `-x` or `--xtrace`, standard output is also displayed as it is produced; the spinner is
+By default, the command's standard output is discarded.
+With `-x` or `--xtrace`, standard output is displayed as it is produced; the spinner is
 temporarily hidden while an unfinished output line is being written.
-Standard error is also displayed after the command finishes. Command arguments,
-including any sensitive values, are recorded in the log.
+Standard error is displayed after the command finishes.
 
 ### Commands
 
@@ -102,13 +102,13 @@ including any sensitive values, are recorded in the log.
 
 ### Building
 
-This extension uses `just` to create platform-specific binaries:
+Build a release binary with Cargo:
 
 ```bash
-just build
+cargo build --release
 ```
 
-The `just build` recipe will generate binaries in `dist/<platform>-<arch>[.exe]` format.
+The binary is created in `target/release/`.
 
 ### Project Structure
 
@@ -117,7 +117,7 @@ The `just build` recipe will generate binaries in `dist/<platform>-<arch>[.exe]`
 ├── .github/
 │   └── workflows/
 │       └── release.yml    # GitHub Actions workflow for releases
-├── justfile              # Build recipe for creating binaries
+├── justfile              # Sleep recipe for the demo
 └── README.md             # This file
 ```
 
@@ -133,7 +133,7 @@ The `just build` recipe will generate binaries in `dist/<platform>-<arch>[.exe]`
 
 This extension uses GitHub Actions for automated releases. When you push a tag starting with `v` (e.g., `v1.0.0`), the release workflow will automatically:
 
-1. Build the extension using `just build`
+1. Build the extension using `cargo build --release`
 2. Create platform-specific binaries
 3. Publish a new release
 

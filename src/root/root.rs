@@ -1,4 +1,4 @@
-// src/commands/root/root.rs
+// src/root/root.rs
 // RootCommand: すべてのサブコマンドを統括する Invoker
 // Composite パターンを採用し、内部に複数の CliCommand を保持します
 

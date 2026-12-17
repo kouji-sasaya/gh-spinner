@@ -1,12 +1,11 @@
-// src/commands/subcommands/run/cmd.rs
+// src/subcommands/run/cmd.rs
 // RunCommand の CliCommand 実装
 
-use crate::commands::subcommands::display::{add_display_args, spinner_frame, DisplayMessages};
+use crate::subcommands::display::{add_display_args, spinner_frame, DisplayMessages};
 use crate::traits::cli_command::CliCommand;
 use clap::ArgMatches;
 use std::error::Error;
 use std::io::{IsTerminal, Read, Seek, Write};
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -65,12 +64,7 @@ impl CliCommand for RunCommand {
         let message = matches.get_one::<String>("message").map(String::as_str);
         let action = matches.get_one::<String>("action").map(String::as_str);
         let display = DisplayMessages::new(action, message)?;
-        run_external_command(
-            &mut command,
-            Path::new("log.txt"),
-            &display,
-            matches.get_flag("show-output"),
-        )
+        run_external_command(&mut command, &display, matches.get_flag("show-output"))
     }
 }
 
@@ -81,30 +75,18 @@ struct OutputState {
 
 fn run_external_command<'a>(
     command: &mut impl Iterator<Item = &'a std::ffi::OsString>,
-    log_path: &Path,
     display: &DisplayMessages,
     show_output: bool,
 ) -> Result<(), Box<dyn Error>> {
     let executable = command.next().ok_or("Missing external command")?;
     let mut process = std::process::Command::new(executable);
     process.args(command);
-    let mut log = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_path)?;
-    writeln!(log, "\n$ {process:?}")?;
-    let mut stderr_log = log.try_clone()?;
     let mut stderr_copy = tempfile::tempfile()?;
-    let stdout_log = if show_output {
-        Some(log.try_clone()?)
-    } else {
-        None
-    };
     let mut child = process
         .stdout(if show_output {
             std::process::Stdio::piped()
         } else {
-            log.into()
+            std::process::Stdio::null()
         })
         .stderr(std::process::Stdio::piped())
         .spawn()?;
@@ -112,7 +94,7 @@ fn run_external_command<'a>(
         line_start: true,
         spinner_visible: false,
     }));
-    let stdout_reader = if let Some(mut log) = stdout_log {
+    let stdout_reader = if show_output {
         let mut output = child.stdout.take().ok_or("Missing stdout pipe")?;
         let state = Arc::clone(&output_state);
         Some(std::thread::spawn(move || -> std::io::Result<()> {
@@ -122,7 +104,6 @@ fn run_external_command<'a>(
                 if count == 0 {
                     break;
                 }
-                log.write_all(&buffer[..count])?;
                 let mut state = state
                     .lock()
                     .map_err(|_| std::io::Error::other("Output lock poisoned"))?;
@@ -148,7 +129,6 @@ fn run_external_command<'a>(
             if count == 0 {
                 break;
             }
-            stderr_log.write_all(&buffer[..count])?;
             stderr_copy.write_all(&buffer[..count])?;
         }
         Ok(stderr_copy)
@@ -280,17 +260,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn runs_external_command_and_reports_failure() {
-        let directory = tempfile::tempdir().unwrap();
-        let log = directory.path().join("log.txt");
         let success =
             ["sh", "-c", "printf stdout; printf stderr >&2"].map(std::ffi::OsString::from);
         let display = DisplayMessages::new(None, None).unwrap();
-        assert!(run_external_command(&mut success.iter(), &log, &display, false).is_ok());
-        let contents = std::fs::read_to_string(&log).unwrap();
-        assert!(contents.contains("stdout"));
-        assert!(contents.contains("stderr"));
+        assert!(run_external_command(&mut success.iter(), &display, false).is_ok());
 
         let failure = ["sh", "-c", "exit 7"].map(std::ffi::OsString::from);
-        assert!(run_external_command(&mut failure.iter(), &log, &display, false).is_err());
+        assert!(run_external_command(&mut failure.iter(), &display, false).is_err());
     }
 }

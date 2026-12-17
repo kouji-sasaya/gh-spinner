@@ -1,13 +1,14 @@
 // src/main.rs
 // gh-spinner のエントリポイント
 
-mod commands;
+mod root;
+mod subcommands;
 mod traits;
 
-use commands::root::root::RootCommand;
-use commands::subcommands::demo::cmd::DemoCommand;
-use commands::subcommands::run::cmd::RunCommand;
+use root::root::RootCommand;
 use std::process;
+use subcommands::demo::cmd::DemoCommand;
+use subcommands::run::cmd::RunCommand;
 use traits::cli_command::CliCommand;
 
 fn main() {

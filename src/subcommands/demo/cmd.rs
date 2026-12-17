@@ -1,9 +1,9 @@
-use crate::commands::subcommands::display::{message_arg, spinner_frame, DisplayMessages, ACTIONS};
+use crate::subcommands::display::{message_arg, spinner_frame, DisplayMessages, ACTIONS};
 use crate::traits::cli_command::CliCommand;
 use clap::ArgMatches;
 use std::error::Error;
 use std::io::{IsTerminal, Write};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub struct DemoCommand;
 
@@ -19,7 +19,7 @@ impl CliCommand for DemoCommand {
     }
 
     fn about(&self) -> &'static str {
-        "Preview all action spinners without running a command"
+        "Preview all action spinners using the justfile demo recipe"
     }
 
     fn command(&self) -> clap::Command {
@@ -32,16 +32,33 @@ impl CliCommand for DemoCommand {
                     .value_name("SECONDS")
                     .value_parser(clap::builder::RangedU64ValueParser::<u64>::new().range(1..))
                     .default_value("5")
-                    .help("Duration of each action in seconds"),
+                    .help("Duration of each action in seconds (overrides DEMO_DURATION)"),
             )
     }
 
     fn execute(&self, matches: &ArgMatches) -> Result<(), Box<dyn Error>> {
         let message = matches.get_one::<String>("message").map(String::as_str);
-        let seconds = *matches
+        let default_seconds = *matches
             .get_one::<u64>("duration")
             .ok_or("Missing demo duration")?;
-        let duration = Duration::from_secs(seconds);
+        let seconds =
+            if matches.value_source("duration") == Some(clap::parser::ValueSource::CommandLine) {
+                default_seconds
+            } else {
+                match std::env::var("DEMO_DURATION") {
+                    Ok(value) => {
+                        let seconds = value
+                            .parse::<u64>()
+                            .map_err(|_| "DEMO_DURATION must be a positive number of seconds")?;
+                        if seconds == 0 {
+                            return Err("DEMO_DURATION must be a positive number of seconds".into());
+                        }
+                        seconds
+                    }
+                    Err(std::env::VarError::NotPresent) => default_seconds,
+                    Err(error) => return Err(error.into()),
+                }
+            };
         let wait_sample = format!("{seconds} second{}", if seconds == 1 { "" } else { "s" });
         let mut stdout = std::io::stdout();
         let terminal = stdout.is_terminal();
@@ -64,10 +81,20 @@ impl CliCommand for DemoCommand {
                 _ => return Err(format!("Unknown action: {action}").into()),
             };
             let display = DisplayMessages::new(Some(action), Some(message.unwrap_or(sample)))?;
-            if terminal {
-                let start = Instant::now();
+            if !terminal {
+                writeln!(stdout, "{}", display.running)?;
+                stdout.flush()?;
+            }
+            let mut child = std::process::Command::new("just")
+                .arg("demo")
+                .env("DEMO_DURATION", seconds.to_string())
+                .spawn()?;
+            let status = if terminal {
                 let mut frame = 0;
-                while start.elapsed() < duration {
+                loop {
+                    if let Some(status) = child.try_wait()? {
+                        break status;
+                    }
                     write!(
                         stdout,
                         "\r{} {}",
@@ -75,19 +102,24 @@ impl CliCommand for DemoCommand {
                         display.running
                     )?;
                     stdout.flush()?;
-                    let remaining = duration.saturating_sub(start.elapsed());
-                    std::thread::sleep(remaining.min(Duration::from_millis(100)));
+                    std::thread::sleep(Duration::from_millis(100));
                     frame += 1;
                 }
             } else {
-                writeln!(stdout, "{}", display.running)?;
-                stdout.flush()?;
-                std::thread::sleep(duration);
-            }
+                child.wait()?
+            };
 
             let prefix = if terminal { "\r\x1b[2K" } else { "" };
-            writeln!(stdout, "{prefix}{}", display.success)?;
+            let result = if status.success() {
+                &display.success
+            } else {
+                &display.failure
+            };
+            writeln!(stdout, "{prefix}{result}")?;
             stdout.flush()?;
+            if !status.success() {
+                return Err(format!("just demo failed: {status}").into());
+            }
         }
         Ok(())
     }
